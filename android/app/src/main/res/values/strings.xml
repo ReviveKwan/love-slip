@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Love Slip</string>
+    <string name="widget_description">显示另一半心情、最新信件与在一起天数（约 1/3 屏）</string>
+</resources>
