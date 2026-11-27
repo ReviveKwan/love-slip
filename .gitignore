@@ -4,6 +4,10 @@
 *.pyc
 *.swp
 .DS_Store
+
+# Local secrets
+.env
+server/.env
 .atom/
 .buildlog/
 .history

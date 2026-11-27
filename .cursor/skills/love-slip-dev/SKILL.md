@@ -2,7 +2,7 @@
 name: love-slip-dev
 description: >-
   Develop the Love Slip Flutter couples app (lovelee-like MVP): pairing,
-  letters, mood, home widgets, Riverpod, go_router, local repo → Firebase.
+  letters, mood, home widgets, Riverpod, go_router, Go+MySQL API for users/pairing.
   Use when editing love-slip/, love_slip, Love Slip, widget sync, or couples MVP features.
 ---
 
@@ -12,11 +12,13 @@ description: >-
 
 `/Users/revivekwan/WorkBuddy AI/2026-11-17-13-13-53/love-slip`
 
-产品名：**Love Slip** · 包名：`love_slip` · Org：`com.loveslip`
+产品名：**Love Slip** · 包名：`love_slip` · Org：`com.loveslip`  
+GitHub：https://github.com/ReviveKwan/love-slip
 
 ## 产品边界（MVP）
 
 **做：** 游客登录 → 邀请码/本机演示配对 → 信件 → 心情 → 桌面组件（约 1/3 屏）→ 协议/上架清单页  
+**后端：** Go + MySQL 存用户与配对（`server/`）
 
 **不做（二期）：** 小船重度装饰、洗衣游戏、宠物、涂鸦画板、订阅付费墙
 
@@ -27,7 +29,8 @@ description: >-
 | Flutter | 3.24+ / Dart 3.5 |
 | 状态 | Riverpod (`sessionProvider` 等) |
 | 路由 | go_router |
-| 存储 | SharedPreferences 本地仓库（可换 Firebase） |
+| 客户端缓存 | SharedPreferences（本地演示 / 过渡） |
+| 服务端 | Go（标准库 `net/http`）+ MySQL 8 |
 | 组件 | `home_widget` + Android `LoveSlipWidgetProvider` + iOS WidgetKit 草稿 |
 
 ## 目录地图
@@ -38,20 +41,82 @@ lib/
   app/theme.dart, router.dart
   core/models/models.dart
   core/providers/providers.dart
-  services/couple_repository.dart   # 业务数据
+  services/couple_repository.dart   # 本机业务数据（过渡）
   services/widget_sync.dart         # 写入桌面组件
   features/auth|pair|home|letters|settings|legal/
+server/                             # Go API
+  cmd/server/main.go
+  internal/{config,db,model,store,handler,middleware,response}/
+  migrations/001_init.sql
+  docker-compose.yml
 android/.../LoveSlipWidgetProvider.kt
 ios/LoveSlipWidget/                   # 需在 Xcode 加 Extension
 ```
 
+## 后端（Go + MySQL）
+
+### 职责
+
+- **真相源：** `users`（用户）+ `couple_spaces` / `space_members`（配对，最多 2 人）
+- **暂不负责：** 信件表、WebSocket；信件仍可先走 Flutter 本地仓库
+- **实时：** 当前无 socket；跨端同步后续用 HTTP 拉取 + FCM/APNs（组件仍是本机 `WidgetSync.sync`）
+
+### 表（见 `server/migrations/001_init.sql`）
+
+| 表 | 要点 |
+|----|------|
+| `users` | `id`, `nickname`, `mood`, `space_id`, `token` |
+| `couple_spaces` | `id`, `invite_code`(6位), `paired_at`, `anniversary` |
+| `space_members` | `(space_id, user_id)`，`user_id` 唯一 |
+
+JSON 字段与 Flutter 对齐：`spaceId` / `inviteCode` / `memberIds`（camelCase）。
+
+### API（默认 `:18080`，避免与本机 8080 冲突）
+
+认证：`Authorization: Bearer <token>`（游客登录下发）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/healthz` | 健康检查 |
+| POST | `/api/v1/auth/guest` | `{"nickname"}` → `{token,user}` |
+| GET | `/api/v1/me` | 用户 + space + partner |
+| PATCH | `/api/v1/me/mood` | `{"mood"}` |
+| POST | `/api/v1/spaces` | 创建空间 / 邀请码 |
+| POST | `/api/v1/spaces/join` | `{"inviteCode"}` |
+| DELETE | `/api/v1/spaces/me` | 解除配对（双方清空） |
+| POST | `/api/v1/spaces/demo-partner` | 演示：创建另一半账号 |
+
+### 启动（默认本机 MySQL）
+
+本机常用 **MAMP**：`127.0.0.1:3306`，账号 `root` / `root`。库名 `love_slip`（表见 migration）。
+
+```bash
+cd server
+cp .env.example .env   # 已按本机 root/root 配好
+# 首次建库：mysql -h127.0.0.1 -uroot -proot < migrations/001_init.sql
+go run ./cmd/server
+```
+
+`.env` 中 `MYSQL_DSN` 指向本机；`docker-compose.yml` 仅可选备用，不要与本机 3306 抢端口。
+
+改配对/用户逻辑时改 `server/internal/store`；路由在 `cmd/server/main.go`。
+
+## 桌面组件同步（非 socket）
+
+1. 写信/改心情 → `SessionNotifier` → `WidgetSync.sync`
+2. `home_widget` 写入本机：`partnerName` / `moodEmoji` / `letterPreview` / `daysTogether`
+3. `updateWidget` 刷新本机组件
+
+「切换另一半」是**同机换 `currentUserId`** 演示，不是跨设备推送。
+
 ## 常用命令
 
 ```bash
-cd love-slip
-flutter pub get
-flutter run
-flutter analyze
+# Flutter
+cd love-slip && flutter pub get && flutter run && flutter analyze
+
+# API（连本机 MySQL）
+cd server && go run ./cmd/server
 ```
 
 ## 改功能时注意
@@ -60,7 +125,7 @@ flutter analyze
 2. **组件字段名**与原生一致：`partnerName` / `moodEmoji` / `letterPreview` / `daysTogether`。
 3. **Android** receiver：`com.loveslip.love_slip.LoveSlipWidgetProvider`，layout `love_slip_widget`，约 4×2。
 4. **iOS** App Group：`group.com.loveslip.shared`；见 `ios/LoveSlipWidget/README_IOS_WIDGET.md`。
-5. **跨设备配对**：当前是本机演示仓库；上架前替换 `CoupleRepository` 为 Firebase Auth + Firestore，并接 FCM。
+5. **跨设备配对：** 服务端用 Go+MySQL；Flutter 侧将 `CoupleRepository` 逐步换成 HTTP 客户端（保留 token）；推送接 FCM/APNs，**不默认上 WebSocket**。
 
 ## 验收路径
 
@@ -69,6 +134,7 @@ flutter analyze
 3. 信件页发送 → 首页/组件预览更新  
 4. 「切换到另一半账号」再回信  
 5. 安卓长按桌面添加 Love Slip 组件  
+6. （后端）`POST /auth/guest` → `POST /spaces` → 另一用户 `join` → `GET /me` 见 partner  
 
 ## 上架
 
