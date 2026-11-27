@@ -1,4 +1,4 @@
-# Love Slip（类 lovelee MVP）
+# Love Slip
 
 Flutter 双端情侣 App：配对 · 信件 · 心情 · **约 1/3 屏桌面小组件**。
 
