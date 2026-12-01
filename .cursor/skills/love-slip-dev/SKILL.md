@@ -29,8 +29,9 @@ GitHub：https://github.com/ReviveKwan/love-slip
 | Flutter | 3.24+ / Dart 3.5 |
 | 状态 | Riverpod (`sessionProvider` 等) |
 | 路由 | go_router |
-| 客户端缓存 | SharedPreferences（本地演示 / 过渡） |
-| 服务端 | Go（标准库 `net/http`）+ MySQL 8 |
+| 客户端 | SharedPreferences 存 token/信件；用户与配对走线上 API |
+| 服务端 | Go + MariaDB（生产 `89.117.3.182`） |
+| API Base | `http://89.117.3.182/love-slip`（见 `lib/services/api_client.dart`） |
 | 组件 | `home_widget` + Android `LoveSlipWidgetProvider` + iOS WidgetKit 草稿 |
 
 ## 目录地图

@@ -1,64 +1,197 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/models/models.dart';
+import 'api_client.dart';
 
-/// Local-first store. Swap for Firebase later without changing UI.
+/// Users / pairing → production API; letters stay on-device for now.
 class CoupleRepository {
-  CoupleRepository(this._prefs);
+  CoupleRepository(this._prefs, {ApiClient? api}) : _api = api ?? ApiClient();
 
   final SharedPreferences _prefs;
+  final ApiClient _api;
   final _uuid = const Uuid();
 
-  static const _kUsers = 'users';
-  static const _kSpaces = 'spaces';
+  static const _kToken = 'authToken';
+  static const _kPartnerToken = 'partnerAuthToken';
+  static const _kUserCache = 'userCache';
+  static const _kSpaceCache = 'spaceCache';
+  static const _kPartnerCache = 'partnerCache';
   static const _kLetters = 'letters';
-  static const _kCurrentUserId = 'currentUserId';
   static const _kPushEnabled = 'pushEnabled';
 
-  String? get currentUserId => _prefs.getString(_kCurrentUserId);
+  String? get token => _prefs.getString(_kToken);
 
-  Future<void> setCurrentUserId(String? id) async {
-    if (id == null) {
-      await _prefs.remove(_kCurrentUserId);
+  AppUser? get currentUser {
+    final raw = _prefs.getString(_kUserCache);
+    if (raw == null || raw.isEmpty) return null;
+    return AppUser.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  String? get currentUserId => currentUser?.id;
+
+  CoupleSpace? get cachedSpace {
+    final raw = _prefs.getString(_kSpaceCache);
+    if (raw == null || raw.isEmpty) return null;
+    return CoupleSpace.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  AppUser? get cachedPartner {
+    final raw = _prefs.getString(_kPartnerCache);
+    if (raw == null || raw.isEmpty) return null;
+    return AppUser.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  Future<void> _saveSession({
+    required String token,
+    required AppUser user,
+    CoupleSpace? space,
+    AppUser? partner,
+  }) async {
+    await _prefs.setString(_kToken, token);
+    await _prefs.setString(_kUserCache, jsonEncode(user.toJson()));
+    if (space != null) {
+      await _prefs.setString(_kSpaceCache, jsonEncode(space.toJson()));
     } else {
-      await _prefs.setString(_kCurrentUserId, id);
+      await _prefs.remove(_kSpaceCache);
+    }
+    if (partner != null) {
+      await _prefs.setString(_kPartnerCache, jsonEncode(partner.toJson()));
+    } else {
+      await _prefs.remove(_kPartnerCache);
     }
   }
 
-  List<AppUser> _readUsers() {
-    final raw = _prefs.getString(_kUsers);
-    if (raw == null || raw.isEmpty) return [];
-    final list = jsonDecode(raw) as List;
-    return list
-        .map((e) => AppUser.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList();
+  Future<AppUser?> bootstrap() async {
+    final t = token;
+    if (t == null || t.isEmpty) return null;
+    try {
+      final view = await _api.me(t);
+      await _saveSession(
+        token: t,
+        user: view.user,
+        space: view.space,
+        partner: view.partner,
+      );
+      return view.user;
+    } catch (_) {
+      return currentUser;
+    }
   }
 
-  Future<void> _writeUsers(List<AppUser> users) async {
-    await _prefs.setString(
-      _kUsers,
-      jsonEncode(users.map((u) => u.toJson()).toList()),
+  Future<AppUser> signInGuest(String nickname) async {
+    final sess = await _api.signInGuest(nickname);
+    await _prefs.remove(_kPartnerToken);
+    await _saveSession(token: sess.token, user: sess.user);
+    return sess.user;
+  }
+
+  Future<void> signOut() async {
+    await _prefs.remove(_kToken);
+    await _prefs.remove(_kPartnerToken);
+    await _prefs.remove(_kUserCache);
+    await _prefs.remove(_kSpaceCache);
+    await _prefs.remove(_kPartnerCache);
+  }
+
+  Future<AppUser> updateUser(AppUser user) async {
+    final t = token;
+    if (t == null) throw StateError('未登录');
+    if (user.mood != currentUser?.mood) {
+      final updated = await _api.updateMood(t, user.mood);
+      final view = await _api.me(t);
+      await _saveSession(
+        token: t,
+        user: updated,
+        space: view.space,
+        partner: view.partner,
+      );
+      return updated;
+    }
+    return user;
+  }
+
+  CoupleSpace? getSpace(String id) {
+    final s = cachedSpace;
+    if (s?.id == id) return s;
+    return null;
+  }
+
+  CoupleSpace? spaceForUser(String userId) {
+    if (currentUser?.id != userId) return null;
+    return cachedSpace;
+  }
+
+  Future<CoupleSpace> createSpace(String userId) async {
+    final t = token;
+    if (t == null || currentUser?.id != userId) throw StateError('未登录');
+    final space = await _api.createSpace(t);
+    final view = await _api.me(t);
+    await _saveSession(
+      token: t,
+      user: view.user,
+      space: view.space ?? space,
+      partner: view.partner,
+    );
+    return space;
+  }
+
+  Future<CoupleSpace> joinSpace(String userId, String inviteCode) async {
+    final t = token;
+    if (t == null || currentUser?.id != userId) throw StateError('未登录');
+    final space = await _api.joinSpace(t, inviteCode);
+    final view = await _api.me(t);
+    await _saveSession(
+      token: t,
+      user: view.user,
+      space: view.space ?? space,
+      partner: view.partner,
+    );
+    return space;
+  }
+
+  Future<AppUser> createDemoPartner(String myUserId, String partnerNickname) async {
+    final t = token;
+    if (t == null || currentUser?.id != myUserId) throw StateError('未登录');
+    final sess = await _api.demoPartner(t, nickname: partnerNickname);
+    await _prefs.setString(_kPartnerToken, sess.token);
+    final view = await _api.me(t);
+    await _saveSession(
+      token: t,
+      user: view.user,
+      space: view.space,
+      partner: view.partner ?? sess.user,
+    );
+    return sess.user;
+  }
+
+  Future<void> unpair(String userId) async {
+    final t = token;
+    if (t == null || currentUser?.id != userId) return;
+    await _api.unpair(t);
+    await _prefs.remove(_kPartnerToken);
+    final view = await _api.me(t);
+    await _saveSession(
+      token: t,
+      user: view.user,
+      space: view.space,
+      partner: view.partner,
     );
   }
 
-  List<CoupleSpace> _readSpaces() {
-    final raw = _prefs.getString(_kSpaces);
-    if (raw == null || raw.isEmpty) return [];
-    final list = jsonDecode(raw) as List;
-    return list
-        .map((e) => CoupleSpace.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList();
+  AppUser? partnerOf(String userId) {
+    if (currentUser?.id != userId) return null;
+    return cachedPartner;
   }
 
-  Future<void> _writeSpaces(List<CoupleSpace> spaces) async {
-    await _prefs.setString(
-      _kSpaces,
-      jsonEncode(spaces.map((s) => s.toJson()).toList()),
-    );
+  AppUser? getUser(String id) {
+    final me = currentUser;
+    if (me?.id == id) return me;
+    final partner = cachedPartner;
+    if (partner?.id == id) return partner;
+    return null;
   }
 
   List<Letter> _readLetters() {
@@ -75,157 +208,6 @@ class CoupleRepository {
       _kLetters,
       jsonEncode(letters.map((l) => l.toJson()).toList()),
     );
-  }
-
-  AppUser? getUser(String id) {
-    try {
-      return _readUsers().firstWhere((u) => u.id == id);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  AppUser? get currentUser {
-    final id = currentUserId;
-    if (id == null) return null;
-    return getUser(id);
-  }
-
-  Future<AppUser> signInGuest(String nickname) async {
-    final users = _readUsers();
-    final user = AppUser(id: _uuid.v4(), nickname: nickname.trim());
-    users.add(user);
-    await _writeUsers(users);
-    await setCurrentUserId(user.id);
-    return user;
-  }
-
-  Future<void> signOut() => setCurrentUserId(null);
-
-  Future<AppUser> updateUser(AppUser user) async {
-    final users = _readUsers();
-    final idx = users.indexWhere((u) => u.id == user.id);
-    if (idx < 0) throw StateError('user not found');
-    users[idx] = user;
-    await _writeUsers(users);
-    return user;
-  }
-
-  CoupleSpace? getSpace(String id) {
-    try {
-      return _readSpaces().firstWhere((s) => s.id == id);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  CoupleSpace? spaceForUser(String userId) {
-    final user = getUser(userId);
-    if (user?.spaceId == null) return null;
-    return getSpace(user!.spaceId!);
-  }
-
-  String _genInviteCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final r = Random.secure();
-    return List.generate(6, (_) => chars[r.nextInt(chars.length)]).join();
-  }
-
-  Future<CoupleSpace> createSpace(String userId) async {
-    final user = getUser(userId);
-    if (user == null) throw StateError('not signed in');
-    if (user.spaceId != null) {
-      final existing = getSpace(user.spaceId!);
-      if (existing != null) return existing;
-    }
-
-    final space = CoupleSpace(
-      id: _uuid.v4(),
-      inviteCode: _genInviteCode(),
-      memberIds: [userId],
-      pairedAt: DateTime.now(),
-      anniversary: DateTime.now(),
-    );
-    final spaces = _readSpaces()..add(space);
-    await _writeSpaces(spaces);
-    await updateUser(user.copyWith(spaceId: space.id));
-    return space;
-  }
-
-  Future<CoupleSpace> joinSpace(String userId, String inviteCode) async {
-    final code = inviteCode.trim().toUpperCase();
-    final spaces = _readSpaces();
-    final idx = spaces.indexWhere((s) => s.inviteCode == code);
-    if (idx < 0) throw StateError('邀请码无效');
-    final space = spaces[idx];
-    if (space.memberIds.contains(userId)) return space;
-    if (space.isFull) throw StateError('这个空间已经满员啦');
-
-    final updated = space.copyWith(memberIds: [...space.memberIds, userId]);
-    spaces[idx] = updated;
-    await _writeSpaces(spaces);
-
-    final user = getUser(userId);
-    if (user != null) {
-      await updateUser(user.copyWith(spaceId: updated.id));
-    }
-    return updated;
-  }
-
-  /// Local demo: create a partner account already in your space.
-  Future<AppUser> createDemoPartner(String myUserId, String partnerNickname) async {
-    final me = getUser(myUserId);
-    if (me?.spaceId == null) throw StateError('请先创建空间');
-    var space = getSpace(me!.spaceId!);
-    if (space == null) throw StateError('空间不存在');
-    if (space.isFull) throw StateError('已配对');
-
-    final partner = AppUser(
-      id: _uuid.v4(),
-      nickname: partnerNickname.trim(),
-      mood: Mood.love,
-      spaceId: space.id,
-    );
-    final users = _readUsers()..add(partner);
-    await _writeUsers(users);
-
-    space = space.copyWith(memberIds: [...space.memberIds, partner.id]);
-    final spaces = _readSpaces();
-    final si = spaces.indexWhere((s) => s.id == space!.id);
-    spaces[si] = space;
-    await _writeSpaces(spaces);
-    return partner;
-  }
-
-  Future<void> unpair(String userId) async {
-    final user = getUser(userId);
-    if (user?.spaceId == null) return;
-    final spaces = _readSpaces();
-    final si = spaces.indexWhere((s) => s.id == user!.spaceId);
-    if (si >= 0) {
-      final space = spaces[si];
-      final members = space.memberIds.where((id) => id != userId).toList();
-      if (members.isEmpty) {
-        spaces.removeAt(si);
-      } else {
-        spaces[si] = space.copyWith(memberIds: members);
-        for (final mid in members) {
-          final m = getUser(mid);
-          if (m != null) await updateUser(m.copyWith(clearSpace: true));
-        }
-      }
-      await _writeSpaces(spaces);
-    }
-    await updateUser(user!.copyWith(clearSpace: true));
-  }
-
-  AppUser? partnerOf(String userId) {
-    final space = spaceForUser(userId);
-    if (space == null) return null;
-    for (final mid in space.memberIds) {
-      if (mid != userId) return getUser(mid);
-    }
-    return null;
   }
 
   List<Letter> lettersForSpace(String spaceId) {
@@ -264,9 +246,24 @@ class CoupleRepository {
   Future<void> setPushEnabled(bool value) =>
       _prefs.setBool(_kPushEnabled, value);
 
-  /// Switch session to partner (same-device demo / testing widgets).
+  /// Same-device demo: swap to partner session token from demo-partner.
   Future<void> switchToUser(String userId) async {
-    if (getUser(userId) == null) throw StateError('user missing');
-    await setCurrentUserId(userId);
+    final partner = cachedPartner;
+    final partnerToken = _prefs.getString(_kPartnerToken);
+    final meToken = token;
+    if (partner == null || partner.id != userId || partnerToken == null) {
+      throw StateError('还没有可切换的另一半账号');
+    }
+    if (meToken == null) throw StateError('未登录');
+
+    // Remember my token so we can switch back later.
+    await _prefs.setString(_kPartnerToken, meToken);
+    final view = await _api.me(partnerToken);
+    await _saveSession(
+      token: partnerToken,
+      user: view.user,
+      space: view.space,
+      partner: view.partner,
+    );
   }
 }

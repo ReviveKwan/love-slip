@@ -27,13 +27,23 @@ class SessionNotifier extends StateNotifier<AsyncValue<AppUser?>> {
   CoupleRepository get _repo => _ref.read(coupleRepositoryProvider);
 
   Future<void> _bootstrap() async {
-    state = AsyncValue.data(_repo.currentUser);
-    await _syncWidget();
+    try {
+      final user = await _repo.bootstrap();
+      state = AsyncValue.data(user);
+      await _syncWidget();
+    } catch (e, st) {
+      state = AsyncValue.error(e, st);
+    }
   }
 
   Future<void> refresh() async {
-    state = AsyncValue.data(_repo.currentUser);
-    await _syncWidget();
+    try {
+      final user = await _repo.bootstrap();
+      state = AsyncValue.data(user);
+      await _syncWidget();
+    } catch (e, st) {
+      state = AsyncValue.error(e, st);
+    }
   }
 
   Future<void> signInGuest(String nickname) async {
