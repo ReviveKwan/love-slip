@@ -2,19 +2,20 @@
 
 用户信息与情侣配对后端。信件/心情桌面组件仍可由 Flutter 本地仓库过渡；配对真相源以本服务 MySQL 为准。
 
-## 快速启动（本机 MySQL）
+## 生产（已部署）
 
-默认连本机 MAMP：`root` / `root` @ `127.0.0.1:3306`。
+- 公网：`http://89.117.3.182/love-slip/`
+- 健康检查：`GET http://89.117.3.182/love-slip/healthz`
+- 机器：`/opt/love-slip` + systemd `love-slip-api` + nginx 反代 + MariaDB
+
+## 本地启动
 
 ```bash
 cd server
 cp .env.example .env
-mysql -h127.0.0.1 -uroot -proot < migrations/001_init.sql   # 首次
 go mod tidy
 go run ./cmd/server
 ```
-
-默认监听 `:8080`。可选 `docker compose up -d` 起容器库（勿与本机 3306 冲突）。
 
 ## 认证
 

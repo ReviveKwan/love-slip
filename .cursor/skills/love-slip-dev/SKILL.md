@@ -86,18 +86,33 @@ JSON 字段与 Flutter 对齐：`spaceId` / `inviteCode` / `memberIds`（camelCa
 | DELETE | `/api/v1/spaces/me` | 解除配对（双方清空） |
 | POST | `/api/v1/spaces/demo-partner` | 演示：创建另一半账号 |
 
-### 启动（默认本机 MySQL）
-
-本机常用 **MAMP**：`127.0.0.1:3306`，账号 `root` / `root`。库名 `love_slip`（表见 migration）。
+### 启动（本地开发）
 
 ```bash
 cd server
-cp .env.example .env   # 已按本机 root/root 配好
-# 首次建库：mysql -h127.0.0.1 -uroot -proot < migrations/001_init.sql
+cp .env.example .env
 go run ./cmd/server
 ```
 
-`.env` 中 `MYSQL_DSN` 指向本机；`docker-compose.yml` 仅可选备用，不要与本机 3306 抢端口。
+### 生产部署（已上线）
+
+| 项 | 值 |
+|----|-----|
+| 服务器 | `89.117.3.182` |
+| 公网入口 | `http://89.117.3.182/love-slip/` |
+| 健康检查 | `GET /love-slip/healthz` |
+| 进程 | systemd `love-slip-api`（`/opt/love-slip`） |
+| 监听 | `127.0.0.1:18080`（nginx 反代） |
+| 数据库 | 本机 MariaDB，库 `love_slip`，用户 `loveslip` |
+
+更新二进制：
+
+```bash
+cd server
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags='-s -w' -o /tmp/love-slip-api ./cmd/server
+# scp 到 /opt/love-slip/bin/love-slip-api 后：
+ssh root@89.117.3.182 'systemctl restart love-slip-api'
+```
 
 改配对/用户逻辑时改 `server/internal/store`；路由在 `cmd/server/main.go`。
 
@@ -115,7 +130,7 @@ go run ./cmd/server
 # Flutter
 cd love-slip && flutter pub get && flutter run && flutter analyze
 
-# API（连本机 MySQL）
+# API（连已有 Docker mysql:3306）
 cd server && go run ./cmd/server
 ```
 
