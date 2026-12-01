@@ -135,12 +135,12 @@ func (a *API) DemoPartner(w http.ResponseWriter, r *http.Request) {
 	}
 	var req demoPartnerReq
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	partner, err := a.Store.CreateDemoPartner(r.Context(), user.ID, req.Nickname)
+	sess, err := a.Store.CreateDemoPartner(r.Context(), user.ID, req.Nickname)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
-	response.JSON(w, http.StatusOK, partner)
+	response.JSON(w, http.StatusOK, sess)
 }
 
 func writeStoreErr(w http.ResponseWriter, err error) {

@@ -341,20 +341,20 @@ func (s *Store) Unpair(ctx context.Context, userID string) error {
 	return tx.Commit()
 }
 
-func (s *Store) CreateDemoPartner(ctx context.Context, myUserID, partnerNickname string) (model.User, error) {
+func (s *Store) CreateDemoPartner(ctx context.Context, myUserID, partnerNickname string) (model.Session, error) {
 	me, err := s.UserByID(ctx, myUserID)
 	if err != nil {
-		return model.User{}, err
+		return model.Session{}, err
 	}
 	if me.SpaceID == nil {
-		return model.User{}, ErrNeedSpace
+		return model.Session{}, ErrNeedSpace
 	}
 	space, err := s.GetSpace(ctx, *me.SpaceID)
 	if err != nil {
-		return model.User{}, err
+		return model.Session{}, err
 	}
 	if space.IsFull() {
-		return model.User{}, ErrAlreadyPaired
+		return model.Session{}, ErrAlreadyPaired
 	}
 
 	partnerNickname = strings.TrimSpace(partnerNickname)
@@ -364,7 +364,7 @@ func (s *Store) CreateDemoPartner(ctx context.Context, myUserID, partnerNickname
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return model.User{}, err
+		return model.Session{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -372,25 +372,29 @@ func (s *Store) CreateDemoPartner(ctx context.Context, myUserID, partnerNickname
 	partnerID := uuid.NewString()
 	token, err := randomToken(32)
 	if err != nil {
-		return model.User{}, err
+		return model.Session{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO users (id, nickname, mood, space_id, token, created_at, updated_at)
 		VALUES (?, ?, 'love', ?, ?, ?, ?)`,
 		partnerID, partnerNickname, space.ID, token, now, now,
 	); err != nil {
-		return model.User{}, err
+		return model.Session{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO space_members (space_id, user_id, joined_at) VALUES (?, ?, ?)`,
 		space.ID, partnerID, now,
 	); err != nil {
-		return model.User{}, err
+		return model.Session{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return model.User{}, err
+		return model.Session{}, err
 	}
-	return s.UserByID(ctx, partnerID)
+	user, err := s.UserByID(ctx, partnerID)
+	if err != nil {
+		return model.Session{}, err
+	}
+	return model.Session{Token: token, User: user}, nil
 }
 
 func (s *Store) scanUser(ctx context.Context, query string, args ...interface{}) (model.User, error) {
