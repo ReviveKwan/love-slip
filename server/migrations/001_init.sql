@@ -38,3 +38,15 @@ CREATE TABLE IF NOT EXISTS space_members (
   CONSTRAINT fk_sm_space FOREIGN KEY (space_id) REFERENCES couple_spaces (id) ON DELETE CASCADE,
   CONSTRAINT fk_sm_user  FOREIGN KEY (user_id)  REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS letters (
+  id            CHAR(36)     NOT NULL,
+  space_id      CHAR(36)     NOT NULL,
+  from_user_id  CHAR(36)     NOT NULL,
+  body          TEXT         NOT NULL,
+  is_read       TINYINT(1)   NOT NULL DEFAULT 0,
+  created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  KEY idx_letters_space_created (space_id, created_at),
+  KEY idx_letters_from (from_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

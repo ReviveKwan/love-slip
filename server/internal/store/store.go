@@ -498,3 +498,94 @@ func randomToken(nBytes int) (string, error) {
 	}
 	return string(out), nil
 }
+
+func (s *Store) ListLetters(ctx context.Context, userID string) ([]model.Letter, error) {
+	user, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.SpaceID == nil {
+		return []model.Letter{}, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, space_id, from_user_id, body, is_read, created_at
+		FROM letters
+		WHERE space_id = ?
+		ORDER BY created_at DESC
+		LIMIT 200`, *user.SpaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]model.Letter, 0)
+	for rows.Next() {
+		var l model.Letter
+		var readInt int
+		if err := rows.Scan(&l.ID, &l.SpaceID, &l.FromUserID, &l.Body, &readInt, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		l.Read = readInt == 1
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SendLetter(ctx context.Context, userID, body string) (model.Letter, error) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return model.Letter{}, fmt.Errorf("内容不能为空")
+	}
+	if len([]rune(body)) > 2000 {
+		return model.Letter{}, fmt.Errorf("内容过长")
+	}
+	user, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return model.Letter{}, err
+	}
+	if user.SpaceID == nil {
+		return model.Letter{}, ErrNeedSpace
+	}
+
+	now := time.Now()
+	letter := model.Letter{
+		ID:         uuid.NewString(),
+		SpaceID:    *user.SpaceID,
+		FromUserID: userID,
+		Body:       body,
+		CreatedAt:  now,
+		Read:       false,
+	}
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO letters (id, space_id, from_user_id, body, is_read, created_at)
+		VALUES (?, ?, ?, ?, 0, ?)`,
+		letter.ID, letter.SpaceID, letter.FromUserID, letter.Body, letter.CreatedAt,
+	)
+	if err != nil {
+		return model.Letter{}, err
+	}
+	return letter, nil
+}
+
+func (s *Store) MarkLetterRead(ctx context.Context, userID, letterID string) error {
+	user, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if user.SpaceID == nil {
+		return ErrNeedSpace
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE letters SET is_read = 1
+		WHERE id = ? AND space_id = ? AND from_user_id <> ?`,
+		letterID, *user.SpaceID, userID,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

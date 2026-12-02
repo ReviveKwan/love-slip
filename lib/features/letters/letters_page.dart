@@ -17,6 +17,14 @@ class _LettersPageState extends ConsumerState<LettersPage> {
   bool _sending = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(sessionProvider.notifier).refreshLetters();
+    });
+  }
+
+  @override
   void dispose() {
     _ctrl.dispose();
     super.dispose();
@@ -31,11 +39,9 @@ class _LettersPageState extends ConsumerState<LettersPage> {
       _ctrl.clear();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('信件已送出，组件已刷新')),
+          const SnackBar(content: Text('信件已送出')),
         );
       }
-      ref.read(lettersTickProvider.notifier).state++;
-      await ref.read(sessionProvider.notifier).refresh();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -55,19 +61,39 @@ class _LettersPageState extends ConsumerState<LettersPage> {
     final fmt = DateFormat('MM-dd HH:mm');
 
     return Scaffold(
-      appBar: AppBar(title: const Text('信件')),
+      appBar: AppBar(
+        title: const Text('信件'),
+        actions: [
+          IconButton(
+            tooltip: '刷新',
+            onPressed: () => ref.read(sessionProvider.notifier).refreshLetters(),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Expanded(
-            child: letters.isEmpty
-                ? Center(
-                    child: Text(
-                      '还没有信件\n写一句想说的话吧',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.brown.shade400),
-                    ),
-                  )
-                : ListView.separated(
+            child: RefreshIndicator(
+              onRefresh: () => ref.read(sessionProvider.notifier).refreshLetters(),
+              child: letters.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.of(context).size.height * 0.35,
+                          child: Center(
+                            child: Text(
+                              '还没有信件\n写一句想说的话吧',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.brown.shade400),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
                     itemCount: letters.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
@@ -121,6 +147,7 @@ class _LettersPageState extends ConsumerState<LettersPage> {
                       );
                     },
                   ),
+            ),
           ),
           SafeArea(
             top: false,

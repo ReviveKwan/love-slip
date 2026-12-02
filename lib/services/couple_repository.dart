@@ -1,18 +1,16 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
 
 import '../core/models/models.dart';
 import 'api_client.dart';
 
-/// Users / pairing → production API; letters stay on-device for now.
+/// Users / pairing / letters → production API; token cached on-device.
 class CoupleRepository {
   CoupleRepository(this._prefs, {ApiClient? api}) : _api = api ?? ApiClient();
 
   final SharedPreferences _prefs;
   final ApiClient _api;
-  final _uuid = const Uuid();
 
   static const _kToken = 'authToken';
   static const _kPartnerToken = 'partnerAuthToken';
@@ -194,7 +192,7 @@ class CoupleRepository {
     return null;
   }
 
-  List<Letter> _readLetters() {
+  List<Letter> _readLettersCache() {
     final raw = _prefs.getString(_kLetters);
     if (raw == null || raw.isEmpty) return [];
     final list = jsonDecode(raw) as List;
@@ -203,7 +201,7 @@ class CoupleRepository {
         .toList();
   }
 
-  Future<void> _writeLetters(List<Letter> letters) async {
+  Future<void> _writeLettersCache(List<Letter> letters) async {
     await _prefs.setString(
       _kLetters,
       jsonEncode(letters.map((l) => l.toJson()).toList()),
@@ -211,8 +209,16 @@ class CoupleRepository {
   }
 
   List<Letter> lettersForSpace(String spaceId) {
-    final list = _readLetters().where((l) => l.spaceId == spaceId).toList();
+    final list = _readLettersCache().where((l) => l.spaceId == spaceId).toList();
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  Future<List<Letter>> refreshLetters() async {
+    final t = token;
+    if (t == null) return [];
+    final list = await _api.listLetters(t);
+    await _writeLettersCache(list);
     return list;
   }
 
@@ -221,24 +227,25 @@ class CoupleRepository {
     required String fromUserId,
     required String body,
   }) async {
-    final letter = Letter(
-      id: _uuid.v4(),
-      spaceId: spaceId,
-      fromUserId: fromUserId,
-      body: body.trim(),
-      createdAt: DateTime.now(),
-    );
-    final letters = _readLetters()..add(letter);
-    await _writeLetters(letters);
+    final t = token;
+    if (t == null) throw StateError('未登录');
+    final letter = await _api.sendLetter(t, body);
+    final cached = _readLettersCache()
+      ..removeWhere((l) => l.id == letter.id)
+      ..insert(0, letter);
+    await _writeLettersCache(cached);
     return letter;
   }
 
   Future<void> markLetterRead(String letterId) async {
-    final letters = _readLetters();
+    final t = token;
+    if (t == null) return;
+    await _api.markLetterRead(t, letterId);
+    final letters = _readLettersCache();
     final i = letters.indexWhere((l) => l.id == letterId);
     if (i < 0) return;
     letters[i] = letters[i].copyWith(read: true);
-    await _writeLetters(letters);
+    await _writeLettersCache(letters);
   }
 
   bool get pushEnabled => _prefs.getBool(_kPushEnabled) ?? true;

@@ -33,3 +33,12 @@ type PairingView struct {
 	Space   *Space `json:"space"`
 	Partner *User  `json:"partner"`
 }
+
+type Letter struct {
+	ID         string    `json:"id"`
+	SpaceID    string    `json:"spaceId"`
+	FromUserID string    `json:"fromUserId"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"createdAt"`
+	Read       bool      `json:"read"`
+}

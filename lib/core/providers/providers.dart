@@ -30,6 +30,8 @@ class SessionNotifier extends StateNotifier<AsyncValue<AppUser?>> {
     try {
       final user = await _repo.bootstrap();
       state = AsyncValue.data(user);
+      await _repo.refreshLetters();
+      _ref.read(lettersTickProvider.notifier).state++;
       await _syncWidget();
     } catch (e, st) {
       state = AsyncValue.error(e, st);
@@ -40,10 +42,18 @@ class SessionNotifier extends StateNotifier<AsyncValue<AppUser?>> {
     try {
       final user = await _repo.bootstrap();
       state = AsyncValue.data(user);
+      await _repo.refreshLetters();
+      _ref.read(lettersTickProvider.notifier).state++;
       await _syncWidget();
     } catch (e, st) {
       state = AsyncValue.error(e, st);
     }
+  }
+
+  Future<void> refreshLetters() async {
+    await _repo.refreshLetters();
+    _ref.read(lettersTickProvider.notifier).state++;
+    await _syncWidget();
   }
 
   Future<void> signInGuest(String nickname) async {
@@ -108,6 +118,7 @@ class SessionNotifier extends StateNotifier<AsyncValue<AppUser?>> {
       fromUserId: user.id,
       body: body,
     );
+    await _repo.refreshLetters();
     _ref.read(lettersTickProvider.notifier).state++;
     await _syncWidget();
     return letter;

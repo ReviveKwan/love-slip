@@ -39,6 +39,9 @@ func main() {
 	mux.Handle("POST /api/v1/spaces/join", auth(http.HandlerFunc(api.JoinSpace)))
 	mux.Handle("DELETE /api/v1/spaces/me", auth(http.HandlerFunc(api.Unpair)))
 	mux.Handle("POST /api/v1/spaces/demo-partner", auth(http.HandlerFunc(api.DemoPartner)))
+	mux.Handle("GET /api/v1/letters", auth(http.HandlerFunc(api.ListLetters)))
+	mux.Handle("POST /api/v1/letters", auth(http.HandlerFunc(api.SendLetter)))
+	mux.Handle("POST /api/v1/letters/{id}/read", auth(http.HandlerFunc(api.MarkLetterRead)))
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

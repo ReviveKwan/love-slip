@@ -30,11 +30,20 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       if (onLegal) return null;
       if (!loggedIn && !onLogin) return '/login';
+
+      final user = session.valueOrNull;
+      final hasSpace = user?.spaceId != null;
+      final hasPartner = user != null &&
+          ref.read(coupleRepositoryProvider).partnerOf(user.id) != null;
+
       if (loggedIn && onLogin) {
-        final user = session.valueOrNull!;
-        return user.spaceId == null ? '/pair' : '/app';
+        return hasSpace ? '/app' : '/pair';
       }
-      if (loggedIn && loc == '/app' && session.valueOrNull?.spaceId == null) {
+      // 已有另一半仍停在配对页时，强制进首页
+      if (loggedIn && loc == '/pair' && hasPartner) {
+        return '/app';
+      }
+      if (loggedIn && loc == '/app' && !hasSpace) {
         return '/pair';
       }
       return null;

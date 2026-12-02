@@ -29,7 +29,7 @@ GitHub：https://github.com/ReviveKwan/love-slip
 | Flutter | 3.24+ / Dart 3.5 |
 | 状态 | Riverpod (`sessionProvider` 等) |
 | 路由 | go_router |
-| 客户端 | SharedPreferences 存 token/信件；用户与配对走线上 API |
+| 客户端 | SharedPreferences 存 token；用户/配对/信件走线上 API |
 | 服务端 | Go + MariaDB（生产 `89.117.3.182`） |
 | API Base | `http://89.117.3.182/love-slip`（见 `lib/services/api_client.dart`） |
 | 组件 | `home_widget` + Android `LoveSlipWidgetProvider` + iOS WidgetKit 草稿 |
@@ -59,8 +59,8 @@ ios/LoveSlipWidget/                   # 需在 Xcode 加 Extension
 ### 职责
 
 - **真相源：** `users`（用户）+ `couple_spaces` / `space_members`（配对，最多 2 人）
-- **暂不负责：** 信件表、WebSocket；信件仍可先走 Flutter 本地仓库
-- **实时：** 当前无 socket；跨端同步后续用 HTTP 拉取 + FCM/APNs（组件仍是本机 `WidgetSync.sync`）
+- **信件：** 表 `letters`；`GET/POST /api/v1/letters`
+- **实时：** 当前无 socket；进信件页会拉取；可下拉/点刷新
 
 ### 表（见 `server/migrations/001_init.sql`）
 
@@ -86,6 +86,8 @@ JSON 字段与 Flutter 对齐：`spaceId` / `inviteCode` / `memberIds`（camelCa
 | POST | `/api/v1/spaces/join` | `{"inviteCode"}` |
 | DELETE | `/api/v1/spaces/me` | 解除配对（双方清空） |
 | POST | `/api/v1/spaces/demo-partner` | 演示：创建另一半账号 |
+| GET | `/api/v1/letters` | 当前空间信件列表 |
+| POST | `/api/v1/letters` | 发送 `{"body"}` |
 
 ### 启动（本地开发）
 

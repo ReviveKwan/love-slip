@@ -117,4 +117,35 @@ class ApiClient {
       user: AppUser.fromJson(Map<String, dynamic>.from(data['user'] as Map)),
     );
   }
+
+  Future<List<Letter>> listLetters(String token) async {
+    final res = await _http.get(
+      _uri('/api/v1/letters'),
+      headers: _headers(token),
+    );
+    final data = await _decode(res);
+    final items = (data['items'] as List? ?? const []);
+    return items
+        .map((e) => Letter.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<Letter> sendLetter(String token, String body) async {
+    final res = await _http.post(
+      _uri('/api/v1/letters'),
+      headers: _headers(token),
+      body: jsonEncode({'body': body}),
+    );
+    final data = await _decode(res);
+    return Letter.fromJson(data);
+  }
+
+  Future<void> markLetterRead(String token, String letterId) async {
+    final res = await _http.post(
+      _uri('/api/v1/letters/$letterId/read'),
+      headers: _headers(token),
+      body: '{}',
+    );
+    await _decode(res);
+  }
 }

@@ -143,6 +143,61 @@ func (a *API) DemoPartner(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, sess)
 }
 
+func (a *API) ListLetters(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		response.Error(w, http.StatusUnauthorized, "未登录")
+		return
+	}
+	list, err := a.Store.ListLetters(r.Context(), user.ID)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	response.JSON(w, http.StatusOK, map[string]interface{}{"items": list})
+}
+
+type sendLetterReq struct {
+	Body string `json:"body"`
+}
+
+func (a *API) SendLetter(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		response.Error(w, http.StatusUnauthorized, "未登录")
+		return
+	}
+	var req sendLetterReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	letter, err := a.Store.SendLetter(r.Context(), user.ID, req.Body)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	response.JSON(w, http.StatusOK, letter)
+}
+
+func (a *API) MarkLetterRead(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		response.Error(w, http.StatusUnauthorized, "未登录")
+		return
+	}
+	id := r.PathValue("id")
+	if id == "" {
+		response.Error(w, http.StatusBadRequest, "缺少信件 id")
+		return
+	}
+	if err := a.Store.MarkLetterRead(r.Context(), user.ID, id); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	response.JSON(w, http.StatusOK, map[string]bool{"read": true})
+}
+
 func writeStoreErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
